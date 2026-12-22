@@ -1,0 +1,17 @@
+{
+  "name": "day-2-typed-data-utility",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+  "build": "tsc",
+  "lint": "eslint .",
+  "test": "npm run build && node --test dist/tests/utility.test.js"
+},
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^3.2.4"
+  }
+}
