@@ -241,3 +241,7 @@ def change_record_status(
 ) -> RecordResponse:
     record = transition_record(record_id, data.status)
     return RecordResponse.model_validate(record)
+
+@app.get("/debug-test-error")
+def debug_test_error() -> None:
+    raise RuntimeError("SECRET_INTERNAL_ERROR_TEST")

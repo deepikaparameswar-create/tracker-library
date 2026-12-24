@@ -147,3 +147,89 @@ This practice version stores records in memory. Data is reset when the applicati
 ## License
 
 This project is created for educational and bootcamp practice purposes.
+
+## HTTP API Testing
+
+The HTTP API test suite uses a real HTTP client to test the running FastAPI server.
+
+Start the server in one terminal:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Run HTTP tests in another terminal:
+
+```powershell
+python -m pytest tests/test_api_http.py -v
+```
+
+The test suite covers:
+- Health endpoint
+- Record creation, reading, listing, and updating
+- Valid and invalid status transitions
+- Missing records
+- Invalid JSON and error responses
+- Title length boundaries (2, 3, 120, 121)
+- Pagination limit boundaries (0, 1, 100, 101)
+- Empty PATCH requests
+- Unknown paths and unsupported methods
+
+## Debugging Log
+
+### Bug 1: Illegal Status Transition
+
+- **Symptom:** An invalid status transition could return a successful response instead of HTTP 409.
+- **Hypothesis:** The transition validation condition was not being enforced.
+- **Test:** Temporarily disabled the illegal-transition condition and ran the HTTP test.
+- **Cause:** The validation condition was bypassed.
+- **Fix:** Restored the condition that checks whether the target status is allowed.
+- **Guarding test:** `test_http_illegal_transition` verifies that invalid transitions return HTTP 409.
+
+### Bug 2: Internal Exception Details Leak
+
+- **Symptom:** An unexpected server error exposed the internal exception message in the API response.
+- **Hypothesis:** The unexpected exception handler was returning the original exception message.
+- **Test:** Temporarily changed the error response to use `str(exc)`. The test detected `SECRET_INTERNAL_ERROR_TEST` in the response.
+- **Cause:** Internal exception details were included in the client-facing error message.
+- **Fix:** Restored the generic message: "An unexpected server error occurred."
+- **Guarding test:** Verified that the HTTP response did not expose internal exception details before removing the temporary debug route and test.
+
+## Decisions
+
+- Records are stored in memory for this practice assignment; no database connection is used by the API.
+- HTTP tests use a separate HTTP client to verify API behaviour from the client's perspective.
+- Error responses use consistent JSON structures and generic messages for unexpected server errors.
+- Record status transitions are validated against the allowed transition rules.
+
+## Known Gaps
+
+- PostgreSQL integration is not implemented in the API.
+- Records are stored in memory and are not persistent.
+- SQL schema and query exercises are maintained separately from the running API.
+
+## SQL and Database Schema
+
+PostgreSQL 16 is used for the Day 6 database exercises.
+
+### Database Setup
+
+Create the database:
+
+```sql
+CREATE DATABASE tracker_db;
+
+### Schema Decisions
+
+- Used BIGINT identity primary keys to generate increasing IDs without reusing generated IDs.
+- Added named CHECK constraints for title, description, owner, category and status.
+- Used TIMESTAMPTZ for created_at, updated_at and changed_at.
+- Added indexes for status/category/date filtering, title search and status history lookup.
+- Added a foreign key from status_events to records with ON DELETE CASCADE.
+- Running schema.sql a second time stops with an error because the tables already exist. Existing data is not modified.
+
+### Known Database Gaps
+
+- The FastAPI application still uses in-memory storage.
+- PostgreSQL is used separately for Day 6 SQL and schema practice.
+- The API is not connected to PostgreSQL yet.

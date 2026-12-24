@@ -153,7 +153,6 @@ def transition_record(
     record_id: int,
     target_status: RecordStatus,
 ) -> TrackerRecord:
-
     with records_lock:
         record = records.get(record_id)
 
