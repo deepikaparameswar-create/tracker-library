@@ -1,9 +1,10 @@
+﻿
 import uuid
 from collections.abc import Iterator
+from datetime import datetime
 
 import httpx
 import pytest
-
 
 BASE_URL = "http://127.0.0.1:8000"
 
@@ -109,7 +110,7 @@ def test_http_create_record(client: httpx.Client) -> None:
 
     assert record["id"] > 0
     assert record["status"] == "new"
-    assert record["created_at"].endswith("Z")
+    assert datetime.fromisoformat(record["created_at"]).tzinfo is not None
 
 
 def test_http_read_record(client: httpx.Client) -> None:
@@ -214,4 +215,3 @@ def test_http_method_not_allowed(client: httpx.Client) -> None:
 
     check_error(response, 405)
     assert response.json()["error"]["code"] == "method_not_allowed"
-

@@ -1,14 +1,15 @@
-
 from typing import Literal, cast
 
-from fastapi import FastAPI, Path, Query
+from fastapi import Depends, FastAPI, Path, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ExceptionHandler
 
+from app.database import get_db
 from app.errors import (
     error_response,
     http_exception_handler,
@@ -138,8 +139,11 @@ def health_check() -> dict[str, str]:
         500: {"model": ErrorResponse},
     },
 )
-def create_new_record(data: RecordCreate) -> RecordResponse:
-    return RecordResponse.model_validate(create_record(data))
+def create_new_record(
+    data: RecordCreate,
+    db: Session = Depends(get_db),  # noqa: B008
+) -> RecordResponse:
+    return RecordResponse.model_validate(create_record(db, data))
 
 
 @app.get(
@@ -165,8 +169,10 @@ def list_records(
     ] = Query(default="-id"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),  # noqa: B008
 ) -> dict[str, object]:
     result = get_all_records(
+        db=db,
         status=status,
         category=category,
         q=q,
@@ -198,8 +204,9 @@ def list_records(
 )
 def read_record(
     record_id: int = Path(gt=0),
+    db: Session = Depends(get_db),  # noqa: B008
 ) -> RecordResponse:
-    record = get_record(record_id)
+    record = get_record(db, record_id)
     return RecordResponse.model_validate(record)
 
 
@@ -216,11 +223,12 @@ def read_record(
 def edit_record(
     data: RecordUpdate,
     record_id: int = Path(gt=0),
+    db: Session = Depends(get_db),  # noqa: B008
 ) -> RecordResponse:
     if not data.model_fields_set:
         raise EmptyPatchError
 
-    record = update_record(record_id, data)
+    record = update_record(db, record_id, data)
     return RecordResponse.model_validate(record)
 
 
@@ -238,10 +246,7 @@ def edit_record(
 def change_record_status(
     data: TransitionRequest,
     record_id: int = Path(gt=0),
+    db: Session = Depends(get_db),  # noqa: B008
 ) -> RecordResponse:
-    record = transition_record(record_id, data.status)
+    record = transition_record(db, record_id, data.status)
     return RecordResponse.model_validate(record)
-
-@app.get("/debug-test-error")
-def debug_test_error() -> None:
-    raise RuntimeError("SECRET_INTERNAL_ERROR_TEST")

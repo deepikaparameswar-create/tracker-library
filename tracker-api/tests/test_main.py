@@ -1,15 +1,28 @@
+from datetime import datetime
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app import services
 from app.main import app
 
 client = TestClient(app)
 
 
-def setup_function() -> None:
-    services.records.clear()
-    services.next_id = 1
+def create_test_record() -> dict:
+    unique = uuid4().hex[:8]
+
+    response = client.post(
+        "/records",
+        json={
+            "title": f"Laptop {unique}",
+            "description": "New laptop required",
+            "owner": "Deepika",
+            "category": "hardware",
+        },
+    )
+
+    assert response.status_code == 201
+    return response.json()
 
 
 def test_health() -> None:
@@ -19,21 +32,12 @@ def test_health() -> None:
 
 
 def test_create_record() -> None:
-    response = client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "description": "New laptop required",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
-    )
-    assert response.status_code == 201
-    data = response.json()
-    assert data["id"] == 1
-    assert data["status"] == "new"
-    assert data["title"] == "Laptop Request"
-    assert data["created_at"].endswith("Z")
+    record = create_test_record()
+
+    assert record["id"] > 0
+    assert record["status"] == "new"
+    assert record["title"].startswith("Laptop ")
+    assert datetime.fromisoformat(record["created_at"]).tzinfo is not None
 
 
 def test_create_record_trims_whitespace() -> None:
@@ -45,6 +49,7 @@ def test_create_record_trims_whitespace() -> None:
             "category": "hardware",
         },
     )
+
     assert response.status_code == 201
     assert response.json()["title"] == "Laptop Request"
     assert response.json()["owner"] == "Deepika"
@@ -76,101 +81,76 @@ def test_create_record_unknown_field() -> None:
 
 
 def test_list_records() -> None:
-    client.post(
+    record = create_test_record()
+
+    response = client.get(
         "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
+        params={"q": record["title"]},
     )
-    response = client.get("/records")
+
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 1
-    assert len(data["items"]) == 1
+    assert data["total"] >= 1
+    assert any(item["id"] == record["id"] for item in data["items"])
 
 
 def test_get_record() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
-    )
-    response = client.get("/records/1")
+    record = create_test_record()
+
+    response = client.get(f"/records/{record['id']}")
+
     assert response.status_code == 200
-    assert response.json()["id"] == 1
+    assert response.json()["id"] == record["id"]
 
 
 def test_get_missing_record() -> None:
-    response = client.get("/records/999")
+    response = client.get("/records/999999999")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
 
 
 def test_patch_record() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
-    )
+    record = create_test_record()
+
     response = client.patch(
-        "/records/1",
+        f"/records/{record['id']}",
         json={"title": "Updated Laptop Request"},
     )
+
     assert response.status_code == 200
     assert response.json()["title"] == "Updated Laptop Request"
 
 
 def test_empty_patch() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
+    record = create_test_record()
+
+    response = client.patch(
+        f"/records/{record['id']}",
+        json={},
     )
-    response = client.patch("/records/1", json={})
     assert response.status_code == 422
 
 
 def test_transition_record() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
-    )
+    record = create_test_record()
+
     response = client.post(
-        "/records/1/transition",
+        f"/records/{record['id']}/transition",
         json={"status": "in_review"},
     )
+
     assert response.status_code == 200
     assert response.json()["status"] == "in_review"
 
 
 def test_illegal_transition() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
-    )
+    record = create_test_record()
+
     response = client.post(
-        "/records/1/transition",
+        f"/records/{record['id']}/transition",
         json={"status": "fulfilled"},
     )
+
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "illegal_transition"
 
@@ -188,13 +168,10 @@ def test_method_not_allowed() -> None:
 
 
 def test_patch_null_value() -> None:
-    client.post(
-        "/records",
-        json={
-            "title": "Laptop Request",
-            "owner": "Deepika",
-            "category": "hardware",
-        },
+    record = create_test_record()
+
+    response = client.patch(
+        f"/records/{record['id']}",
+        json={"title": None},
     )
-    response = client.patch("/records/1", json={"title": None})
     assert response.status_code == 422
