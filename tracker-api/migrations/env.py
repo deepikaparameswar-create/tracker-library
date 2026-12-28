@@ -1,9 +1,14 @@
+﻿
 import os
 from logging.config import fileConfig
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, pool
 
+load_dotenv()
+
+from app import models  # noqa: F401
 from app.database import Base
 
 config = context.config
@@ -15,7 +20,10 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline():
-    url = os.environ["DATABASE_URL"]
+    url = os.getenv("DATABASE_URL")
+
+    if not url:
+        raise RuntimeError("DATABASE_URL is required.")
 
     context.configure(
         url=url,
@@ -30,8 +38,13 @@ def run_migrations_offline():
 
 
 def run_migrations_online():
+    url = os.getenv("DATABASE_URL")
+
+    if not url:
+        raise RuntimeError("DATABASE_URL is required.")
+
     connectable = create_engine(
-        os.environ["DATABASE_URL"],
+        url,
         poolclass=pool.NullPool,
     )
 

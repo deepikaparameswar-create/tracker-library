@@ -1,5 +1,6 @@
 
 import logging
+from collections.abc import Mapping
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +15,7 @@ def error_response(
     code: str,
     message: str,
     details: list[dict[str, str]] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
@@ -24,6 +26,7 @@ def error_response(
                 "details": details or [],
             }
         },
+        headers=headers,
     )
 
 
@@ -60,6 +63,21 @@ async def http_exception_handler(
     request: Request,
     exc: StarletteHTTPException,
 ) -> JSONResponse:
+    if exc.status_code == 401:
+        return error_response(
+            401,
+            "unauthorized",
+            "Authentication is required or the credentials are invalid.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if exc.status_code == 403:
+        return error_response(
+            403,
+            "forbidden",
+            "You do not have permission to perform this action.",
+        )
+
     if exc.status_code == 404:
         return error_response(
             404,
@@ -72,6 +90,15 @@ async def http_exception_handler(
             405,
             "method_not_allowed",
             "Method not allowed.",
+        )
+
+    if exc.status_code == 429:
+        headers = exc.headers or {}
+        return error_response(
+            429,
+            "rate_limited",
+            "Too many login attempts. Try again later.",
+            headers=headers,
         )
 
     return error_response(

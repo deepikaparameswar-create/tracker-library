@@ -1,3 +1,4 @@
+
 from datetime import UTC, datetime
 from typing import cast
 
@@ -37,11 +38,12 @@ def current_time() -> datetime:
 def create_record(
     db: Session,
     data: RecordCreate,
+    owner: str,
 ) -> TrackerRecord:
     record = TrackerRecord(
         title=data.title,
         description=data.description,
-        owner=data.owner,
+        owner=owner,
         category=data.category,
         status="new",
     )
@@ -61,9 +63,14 @@ def get_all_records(
     sort: str = "-id",
     limit: int = 20,
     offset: int = 0,
+    owner_filter: str | None = None,
 ) -> dict[str, object]:
-
     statement = select(TrackerRecord)
+
+    if owner_filter is not None:
+        statement = statement.where(
+            TrackerRecord.owner == owner_filter
+        )
 
     if status is not None:
         statement = statement.where(
@@ -119,8 +126,18 @@ def get_all_records(
 def get_record(
     db: Session,
     record_id: int,
+    owner_filter: str | None = None,
 ) -> TrackerRecord:
-    record = db.get(TrackerRecord, record_id)
+    statement = select(TrackerRecord).where(
+        TrackerRecord.id == record_id
+    )
+
+    if owner_filter is not None:
+        statement = statement.where(
+            TrackerRecord.owner == owner_filter
+        )
+
+    record = db.scalar(statement)
 
     if record is None:
         raise RecordNotFoundError
@@ -133,7 +150,6 @@ def update_record(
     record_id: int,
     data: RecordUpdate,
 ) -> TrackerRecord:
-
     record = get_record(db, record_id)
 
     if data.title is not None:
@@ -141,9 +157,6 @@ def update_record(
 
     if data.description is not None:
         record.description = data.description
-
-    if data.owner is not None:
-        record.owner = data.owner
 
     if data.category is not None:
         record.category = data.category
@@ -160,13 +173,20 @@ def transition_record(
     db: Session,
     record_id: int,
     target_status: RecordStatus,
+    owner_filter: str | None = None,
 ) -> TrackerRecord:
-
-    record = db.scalar(
+    statement = (
         select(TrackerRecord)
         .where(TrackerRecord.id == record_id)
         .with_for_update()
     )
+
+    if owner_filter is not None:
+        statement = statement.where(
+            TrackerRecord.owner == owner_filter
+        )
+
+    record = db.scalar(statement)
 
     if record is None:
         raise RecordNotFoundError

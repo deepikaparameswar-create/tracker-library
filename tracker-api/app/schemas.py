@@ -1,4 +1,4 @@
-
+﻿
 from datetime import datetime
 from typing import Literal
 
@@ -25,11 +25,10 @@ class RecordCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=3, max_length=120)
-    owner: str = Field(min_length=1, max_length=80)
     category: Category
     description: str = Field(default="", max_length=2000)
 
-    @field_validator("title", "owner", "description", mode="before")
+    @field_validator("title", "description", mode="before")
     @classmethod
     def trim_whitespace(cls, value: object) -> object:
         if isinstance(value, str):
@@ -42,12 +41,10 @@ class RecordUpdate(BaseModel):
 
     title: str | None = Field(default=None, min_length=3, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    owner: str | None = Field(default=None, min_length=1, max_length=80)
     category: Category | None = None
 
     @field_validator(
         "title",
-        "owner",
         "description",
         "category",
         mode="before",
@@ -93,3 +90,54 @@ class RecordListResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+
+
+
+UserRole = Literal["requester", "reviewer", "admin"]
+
+
+class UserRegister(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=80)
+    password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_username(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=80)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_username(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    role: UserRole
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int = 900
+
+
+class RoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: UserRole
+

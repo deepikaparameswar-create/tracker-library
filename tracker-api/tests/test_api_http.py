@@ -1,18 +1,69 @@
 ﻿
+import os
 import uuid
 from collections.abc import Iterator
 from datetime import datetime
 
 import httpx
 import pytest
+from dotenv import load_dotenv
 
 BASE_URL = "http://127.0.0.1:8000"
+TEST_PASSWORD = "TestPassword@123"
 
 
 @pytest.fixture
 def client() -> Iterator[httpx.Client]:
     with httpx.Client(base_url=BASE_URL, timeout=10.0) as http:
+        username = f"requester_{uuid.uuid4().hex[:10]}"
+
+        register = http.post(
+            "/auth/register",
+            json={
+                "username": username,
+                "password": TEST_PASSWORD,
+            },
+        )
+        assert register.status_code == 201, register.text
+
+        login = http.post(
+            "/auth/login",
+            json={
+                "username": username,
+                "password": TEST_PASSWORD,
+            },
+        )
+        assert login.status_code == 200, login.text
+
+        token = login.json()["access_token"]
+        http.headers["Authorization"] = f"Bearer {token}"
+
         yield http
+
+
+@pytest.fixture
+def admin_headers() -> dict[str, str]:
+    load_dotenv()
+
+    username = os.getenv("SEED_ADMIN_USERNAME")
+    password = os.getenv("SEED_ADMIN_PASSWORD")
+
+    assert username, "SEED_ADMIN_USERNAME is missing from .env"
+    assert password, "SEED_ADMIN_PASSWORD is missing from .env"
+
+    with httpx.Client(base_url=BASE_URL, timeout=10.0) as http:
+        response = http.post(
+            "/auth/login",
+            json={
+                "username": username,
+                "password": password,
+            },
+        )
+
+        assert response.status_code == 200, response.text
+
+        token = response.json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
 
 
 def unique_record(client: httpx.Client) -> dict:
@@ -23,17 +74,16 @@ def unique_record(client: httpx.Client) -> dict:
         json={
             "title": f"Laptop {unique}",
             "description": f"Request {unique}",
-            "owner": "Deepika",
             "category": "hardware",
         },
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 201, response.text
     return response.json()
 
 
 def check_error(response: httpx.Response, expected_status: int) -> None:
-    assert response.status_code == expected_status
+    assert response.status_code == expected_status, response.text
 
     body = response.json()
 
@@ -68,7 +118,6 @@ def test_title_length_boundaries(
         "/records",
         json={
             "title": "A" * length,
-            "owner": "Deepika",
             "category": "hardware",
         },
     )
@@ -76,7 +125,7 @@ def test_title_length_boundaries(
     if expected_status == 422:
         check_error(response, 422)
     else:
-        assert response.status_code == 201
+        assert response.status_code == 201, response.text
 
 
 @pytest.mark.parametrize(
@@ -140,24 +189,32 @@ def test_http_list_records(client: httpx.Client) -> None:
     assert body["offset"] == 0
 
 
-def test_http_patch_record(client: httpx.Client) -> None:
+def test_http_patch_record(
+    client: httpx.Client,
+    admin_headers: dict[str, str],
+) -> None:
     record = unique_record(client)
 
     response = client.patch(
         f"/records/{record['id']}",
         json={"title": "Updated Laptop Request"},
+        headers=admin_headers,
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["title"] == "Updated Laptop Request"
 
 
-def test_http_empty_patch(client: httpx.Client) -> None:
+def test_http_empty_patch(
+    client: httpx.Client,
+    admin_headers: dict[str, str],
+) -> None:
     record = unique_record(client)
 
     response = client.patch(
         f"/records/{record['id']}",
         json={},
+        headers=admin_headers,
     )
 
     check_error(response, 422)
@@ -171,16 +228,20 @@ def test_http_legal_transition(client: httpx.Client) -> None:
         json={"status": "in_review"},
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["status"] == "in_review"
 
 
-def test_http_illegal_transition(client: httpx.Client) -> None:
+def test_http_illegal_transition(
+    client: httpx.Client,
+    admin_headers: dict[str, str],
+) -> None:
     record = unique_record(client)
 
     response = client.post(
         f"/records/{record['id']}/transition",
         json={"status": "fulfilled"},
+        headers=admin_headers,
     )
 
     check_error(response, 409)
