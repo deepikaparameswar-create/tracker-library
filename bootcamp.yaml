@@ -1,0 +1,18 @@
+# How the Day 10 grader runs this project.
+schema_version: 1
+
+api:
+  service: api
+  port: 8000
+
+web:
+  service: web
+  port: 8080
+
+tests:
+  backend:
+    directory: tracker-api
+    command: python -m pytest
+  frontend:
+    directory: tracker-ui
+    command: npm run test -- --run

@@ -1,0 +1,109 @@
+name: Tracker CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: tracker_db
+          POSTGRES_USER: tracker
+          POSTGRES_PASSWORD: tracker_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tracker -d tracker_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://tracker:tracker_ci_password@localhost:5432/tracker_db
+      JWT_SECRET: ci-only-secret-key-for-automated-tests-123456789
+      ALLOWED_ORIGINS: http://localhost:8080
+      SEED_ADMIN_USERNAME: admin
+      SEED_ADMIN_PASSWORD: CiAdminPassword2026
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tracker-api/requirements.txt
+
+      - name: Install Python dependencies
+        working-directory: tracker-api
+        run: python -m pip install -r requirements.txt
+
+      - name: Run Ruff
+        working-directory: tracker-api
+        run: ruff check .
+
+      - name: Run Mypy
+        working-directory: tracker-api
+        run: mypy --strict app
+
+      - name: Run database migrations
+        working-directory: tracker-api
+        run: alembic upgrade head
+
+      - name: Start API server
+        working-directory: tracker-api
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/tracker-api.log 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:8000/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/tracker-api.log
+          exit 1
+
+      - name: Run Python tests
+        working-directory: tracker-api
+        run: python -m pytest -v
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tracker-ui/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: tracker-ui
+        run: npm ci
+
+      - name: Run frontend lint
+        working-directory: tracker-ui
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: tracker-ui
+        run: npm run test -- --run
+
+      - name: Build frontend
+        working-directory: tracker-ui
+        run: npm run build
+
+      - name: Build API Docker image
+        run: docker build -t tracker-api:ci ./tracker-api
+
+      - name: Build frontend Docker image
+        run: docker build -t tracker-web:ci ./tracker-ui
